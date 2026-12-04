@@ -105,8 +105,9 @@ export class AuthService {
       throw new MbkAuthError(ErrorCodes.APP_NOT_AUTHORIZED, 403, `You are not authorized to access ${targetAppKey}`);
     }
 
+    const isSuperadmin = user.role === "superadmin";
     const is2FaEnabled = String(mbkautheVar.MBKAUTH_TWO_FA_ENABLE || "").toLowerCase() === "true" && Boolean(user.is_enabled);
-    if (is2FaEnabled) {
+    if (isSuperadmin || is2FaEnabled) {
       return {
         requires2FA: true,
         user,

@@ -12,6 +12,12 @@ Starting in v6.0.1, 2FA support is enabled by default (`MBKAUTH_TWO_FA_ENABLE=tr
 MBKAUTH_TWO_FA_ENABLE=false
 ```
 
+Superadmin password and OAuth sign-ins always require 2FA, regardless of this global setting. If a superadmin has not enrolled, those login flows require TOTP setup before creating a session. Superadmin 2FA cannot be disabled from their own security settings or from the admin user editor.
+
+After each superadmin authentication, MBKAuthe asks whether the sign-in is from their own device; it does not infer this from a device cookie or active sessions. Choosing “Yes” uses the configured session lifetime. Choosing “No” allows the sign-in with a maximum one-hour session and sends an in-app security notification. A separate cancel option abandons the sign-in. The confirmation expires after five minutes.
+
+This is a self-reported choice, not cryptographic device verification. The device cookie is still used for session-management features, but not to decide whether the superadmin considers the device their own.
+
 ---
 
 ## 2. 2FA Setup Flow
@@ -39,4 +45,4 @@ When a user with 2FA enabled logs in with username and password:
 
 For users seeking seamless, phishing-resistant authentication without entering one-time codes on every sign-in, MBKAuthe provides full **FIDO2 / WebAuthn Passkey** support.
 
-Users can register platform biometric authenticators (Touch ID, Face ID, Windows Hello) or security keys to sign in with a single touch. See the [WebAuthn & Passkeys Guide](passkeys.md) for full details.
+Users can register platform biometric authenticators (Touch ID, Face ID, Windows Hello) or security keys to sign in with a single touch. Passkey authentication completes sign-in directly without a separate TOTP prompt, including for superadmins. See the [WebAuthn & Passkeys Guide](passkeys.md) for full details.

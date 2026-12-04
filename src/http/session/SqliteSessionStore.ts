@@ -108,7 +108,9 @@ export class SqliteSessionStore extends session.Store {
               allowed_apps: allowed,
               full_name: row.full_name,
               image: row.image,
-              expires_at: row.expire,
+              expires_at: row.expire
+                ? new Date(`${String(row.expire).replace(" ", "T")}Z`)
+                : null,
             };
           } else {
             sessObj._liveAuth = null;

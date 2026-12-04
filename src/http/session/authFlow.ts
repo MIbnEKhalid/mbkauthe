@@ -6,6 +6,7 @@ import { attachSessionPermissions } from "./sessionPermissions.js";
 import { createLogger } from "../../utils/logger.js";
 import { ErrorCodes, ErrorMessages } from "../../core/errors/catalog.js";
 import { isLocalOnlyUser } from "../../core/types/user.types.js";
+import { emitAuthEvent } from "../../core/events/index.js";
 
 const logAuth = createLogger("auth");
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,7 +71,8 @@ export async function completeLoginProcess(
   res: express.Response,
   user: any,
   redirect_url: string | null = null,
-  method: string | null = null
+  method: string | null = null,
+  isOwnDevice?: boolean
 ) {
   try {
     const username = user.username;
@@ -89,14 +91,39 @@ export async function completeLoginProcess(
       });
     }
 
+    if (user.role === "superadmin" && typeof isOwnDevice !== "boolean") {
+      await new Promise<void>((resolve, reject) =>
+        (req as any).session.regenerate((err: any) => (err ? reject(err) : resolve()))
+      );
+      const session = (req as any).session;
+      session.pending_superadmin_login = {
+        user,
+        redirect_url,
+        method,
+        expiresAt: Date.now() + 5 * 60 * 1000,
+      };
+      await new Promise<void>((resolve, reject) => session.save((err: any) => (err ? reject(err) : resolve())));
+      return res.json({
+        success: true,
+        device_confirmation_required: true,
+        confirmation_url: "/mbkauthe/device-confirmation",
+      });
+    }
+
     const originDomain = extractRequestOrigin(req);
     const deviceId = getOrCreateDeviceId(req, res);
+    const isUnrecognizedSuperadminDevice = user.role === "superadmin" && isOwnDevice === false;
 
     await new Promise<void>((resolve, reject) => (req as any).session.regenerate((err: any) => (err ? reject(err) : resolve())));
 
     const configuredMax = parseInt(String(mbkautheVar.MAX_SESSIONS_PER_USER), 10);
     const MAX_SESSIONS = Number.isInteger(configuredMax) && configuredMax > 0 ? configuredMax : 5;
     const cookieOpts = getCookieOptions();
+    const oneHour = 60 * 60 * 1000;
+    const sessionMaxAge = isUnrecognizedSuperadminDevice
+      ? Math.min(cookieOpts.maxAge || oneHour, oneHour)
+      : cookieOpts.maxAge;
+    if (isUnrecognizedSuperadminDevice) cookieOpts.maxAge = sessionMaxAge;
     const expiresAt = new Date(Date.now() + (cookieOpts.maxAge || 0));
     const meta = JSON.stringify({
       ip: req.ip,
@@ -132,6 +159,9 @@ export async function completeLoginProcess(
       device_id: deviceId,
       must_change_password: Boolean(user.must_change_password),
     };
+    if (sessionMaxAge !== undefined && (req as any).session.cookie) {
+      (req as any).session.cookie.maxAge = sessionMaxAge;
+    }
 
     invalidateAvatarCache(username);
 
@@ -156,6 +186,16 @@ export async function completeLoginProcess(
       (req as any).session.pre_auth_user = null;
 
       logAuth(`User "${username}" logged in successfully via ${method || "password"} on device "${deviceId}" (last_login updated)`);
+      emitAuthEvent("auth:login:success", {
+        userId: user.user_id || username,
+        username,
+        ip: req.ip,
+        userAgent: req.headers["user-agent"],
+        appKey: mbkautheVar.APP_NAME,
+        role: user.role,
+        ...(user.role === "superadmin" ? { isOwnDevice } : {}),
+        ...(isUnrecognizedSuperadminDevice ? { sessionExpiresAt: expiresAt } : {}),
+      });
 
       const mustChange = Boolean(user.must_change_password);
       const responsePayload: Record<string, any> = { success: true, message: "Login successful", username, must_change_password: mustChange };

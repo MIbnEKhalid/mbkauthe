@@ -1,6 +1,7 @@
 import express from "express";
 import csurf from "csurf";
 import speakeasy from "speakeasy";
+import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
 import { mbkautheVar, isProductionEnvironment, packageJson } from "../../config/index.js";
 import { getCookieOptions, getCookieDomain, clearSessionCookies, getOrCreateDeviceId, setActiveSessionCookie } from "../../config/cookies.js";
@@ -26,6 +27,9 @@ const authSessionPaths = [
   "/api/login",
   "/2fa",
   "/api/verify-2fa",
+  "/device-confirmation",
+  "/api/confirm-device",
+  "/api/cancel-device-confirmation",
   "/api/logout",
   "/api/accounts",
   "/api/accounts/switch",
@@ -274,9 +278,18 @@ router.post("/api/login", LoginLimit, async (req, res) => {
     };
 
     if (result.requires2FA) {
-      (req as any).session.pre_auth_user = { ...user_for_session, redirect_url: requested_redirect };
+      (req as any).session.pre_auth_user = {
+        ...user_for_session,
+        redirect_url: requested_redirect,
+        requires_2fa_setup: user.role === "superadmin" && !user.is_enabled,
+      };
       logAuth(`2FA required for user: ${user.username}`);
-      return res.json({ success: true, two_factor_required: true, redirect_url: requested_redirect });
+      return res.json({
+        success: true,
+        two_factor_required: true,
+        two_factor_setup_required: user.role === "superadmin" && !user.is_enabled,
+        redirect_url: requested_redirect,
+      });
     }
 
     return completeLoginProcess(req, res, user_for_session, requested_redirect, "password");
@@ -297,8 +310,30 @@ router.post("/api/login", LoginLimit, async (req, res) => {
   }
 });
 
-router.get("/2fa", csrfProtection, (req, res) => {
+router.get("/2fa", csrfProtection, async (req, res) => {
   if (!(req as any).session?.pre_auth_user) return res.redirect("/mbkauthe/login");
+
+  const preAuth = (req as any).session.pre_auth_user;
+  let setupQrCode: string | null = null;
+  let setupSecret: string | null = null;
+  if (preAuth.requires_2fa_setup) {
+    const session = (req as any).session;
+    if (!session.pending_superadmin_2fa_secret) {
+      const generated = speakeasy.generateSecret({
+        length: 20,
+        name: `Portal - mbktech.org:${preAuth.username}`,
+        issuer: "Portal - mbktech.org",
+      });
+      session.pending_superadmin_2fa_secret = generated.base32;
+    }
+    setupSecret = session.pending_superadmin_2fa_secret;
+    setupQrCode = await QRCode.toDataURL(speakeasy.otpauthURL({
+      secret: setupSecret,
+      encoding: "base32",
+      label: `Portal - mbktech.org:${preAuth.username}`,
+      issuer: "Portal - mbktech.org",
+    }));
+  }
 
   let redirectToUse = (req as any).query?.redirect || (req as any).session.pre_auth_user.redirect_url || mbkautheVar.LOGIN_REDIRECT_URL || "/dashboard";
   if (!(typeof redirectToUse === "string" && redirectToUse.startsWith("/") && !redirectToUse.startsWith("//"))) {
@@ -310,6 +345,9 @@ router.get("/2fa", csrfProtection, (req, res) => {
     csrfToken: (req as any).csrfToken ? (req as any).csrfToken() : "",
     appName: mbkautheVar.APP_NAME,
     version: packageJson.version,
+    requiresSetup: Boolean(preAuth.requires_2fa_setup),
+    setupQrCode,
+    setupSecret,
   });
 });
 
@@ -322,16 +360,29 @@ router.post("/api/verify-2fa", TwoFALimit, csrfProtection, async (req, res) => {
   const preAuth = (req as any).session.pre_auth_user;
 
   try {
-    await authService.verifyTwoFactor(
-      { token },
-      preAuth,
-      {
-        ip: req.ip,
-        userAgent: req.headers["user-agent"],
-        appKey: mbkautheVar.APP_NAME,
-        skipSessionCreation: true,
+    if (preAuth.requires_2fa_setup) {
+      const setupSecret = (req as any).session.pending_superadmin_2fa_secret;
+      if (!setupSecret) {
+        return res.status(400).json(createErrorResponse(400, ErrorCodes.SESSION_EXPIRED, { message: "Restart login to set up two-factor authentication" }));
       }
-    );
+      const verified = speakeasy.totp.verify({ secret: setupSecret, encoding: "base32", token, window: 1 });
+      if (!verified) {
+        return res.status(401).json(createErrorResponse(401, ErrorCodes.TWO_FA_INVALID_TOKEN, { message: "Invalid two-factor authentication code" }));
+      }
+      await authRepository.users.saveTwoFASecret(preAuth.username, setupSecret, true);
+      delete (req as any).session.pending_superadmin_2fa_secret;
+    } else {
+      await authService.verifyTwoFactor(
+        { token },
+        preAuth,
+        {
+          ip: req.ip,
+          userAgent: req.headers["user-agent"],
+          appKey: mbkautheVar.APP_NAME,
+          skipSessionCreation: true,
+        }
+      );
+    }
 
     let redirect_from_session = preAuth.redirect_url;
     if (!(typeof redirect_from_session === "string" && redirect_from_session.startsWith("/") && !redirect_from_session.startsWith("//"))) {
@@ -350,6 +401,53 @@ router.post("/api/verify-2fa", TwoFALimit, csrfProtection, async (req, res) => {
     console.error(`[mbkauthe] Error during 2FA verification:`, err);
     return res.status(500).json({ success: false, message: "Internal Server Error" });
   }
+});
+
+router.get("/device-confirmation", LoginLimit, csrfProtection, (req, res) => {
+  const pending = (req as any).session?.pending_superadmin_login;
+  if (!pending || typeof pending.expiresAt !== "number" || pending.expiresAt <= Date.now()) {
+    if (pending) delete (req as any).session.pending_superadmin_login;
+    return res.redirect("/mbkauthe/login");
+  }
+
+  return renderPage(req, res, "pages/device-confirmation.hbs", false, {
+    csrfToken: (req as any).csrfToken ? (req as any).csrfToken() : "",
+    appName: mbkautheVar.APP_NAME,
+    version: packageJson.version,
+  });
+});
+
+router.post("/api/confirm-device", LoginLimit, csrfProtection, async (req, res) => {
+  const session = (req as any).session;
+  const pending = session?.pending_superadmin_login;
+  if (!pending || typeof pending.expiresAt !== "number" || pending.expiresAt <= Date.now()) {
+    if (pending) delete session.pending_superadmin_login;
+    return res.status(401).json(createErrorResponse(401, ErrorCodes.SESSION_EXPIRED, { message: "Please restart login to confirm this device" }));
+  }
+
+  const { isOwnDevice } = req.body || {};
+  if (typeof isOwnDevice !== "boolean") {
+    return res.status(400).json(createErrorResponse(400, ErrorCodes.MISSING_REQUIRED_FIELD, { message: "Device confirmation is required" }));
+  }
+
+  delete session.pending_superadmin_login;
+  return completeLoginProcess(
+    req,
+    res,
+    pending.user,
+    pending.redirect_url,
+    pending.method,
+    isOwnDevice
+  );
+});
+
+router.post("/api/cancel-device-confirmation", LoginLimit, csrfProtection, (req, res) => {
+  const session = (req as any).session;
+  if (!session?.pending_superadmin_login) {
+    return res.status(400).json(createErrorResponse(400, ErrorCodes.SESSION_NOT_FOUND, { message: "No pending device confirmation" }));
+  }
+  delete session.pending_superadmin_login;
+  return res.json({ success: true, redirect_url: "/mbkauthe/login" });
 });
 
 router.post("/api/logout", LogoutLimit, async (req, res) => {

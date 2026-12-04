@@ -45,6 +45,7 @@ const {
   strictValidateSession,
   ErrorCodes,
   defaultTokenEncryptor,
+  passkeyService,
 } = await import('../../dist/index.js');
 
 import { setupViewEngine } from 'mbkutils';
@@ -232,6 +233,18 @@ async function countAppSessions(username) {
 }
 
 const CSRF_RE = /name="_csrf"[^>]*value="([^"]+)"/i;
+
+async function confirmSuperadminDevice(jar, { isOwnDevice, ip = nextIp(), ua = BROWSER_UA }) {
+  const page = await jarGet('/mbkauthe/device-confirmation', jar, { ip, ua });
+  jar.store(page.headers['set-cookie']);
+  const csrfToken = page.text.match(CSRF_RE)?.[1];
+  expect(csrfToken).toBeTruthy();
+
+  const response = await jarPost('/mbkauthe/api/confirm-device', jar, { ip, ua })
+    .send({ isOwnDevice, _csrf: csrfToken });
+  jar.store(response.headers['set-cookie']);
+  return response;
+}
 
 /** A 6-digit code guaranteed NOT to validate for the secret right now. */
 function wrongTotpToken(secret) {
@@ -603,8 +616,22 @@ describe('API token authentication', () => {
 // =====================================================================
 describe('Role permission middleware', () => {
   test('superadmin passes the superadmin-only route', async () => {
-    await createUser('role.admin', { role: 'superadmin' });
-    const { jar } = await login('role.admin');
+    const secret = speakeasy.generateSecret({ length: 20 }).base32;
+    await createUser('role.admin', { role: 'superadmin', twoFASecret: secret, twoFAStatus: 1 });
+    const { res: loginRes, jar, ip, ua } = await login('role.admin');
+    expect(loginRes.body.two_factor_required).toBe(true);
+
+    const page = await jarGet('/mbkauthe/2fa', jar, { ip, ua });
+    jar.store(page.headers['set-cookie']);
+    const csrfToken = page.text.match(CSRF_RE)?.[1];
+    const token = speakeasy.totp({ secret, encoding: 'base32' });
+    const verify = await jarPost('/mbkauthe/api/verify-2fa', jar, { ip, ua })
+      .send({ token, _csrf: csrfToken });
+    expect(verify.status).toBe(200);
+    expect(verify.body).toMatchObject({ success: true, device_confirmation_required: true });
+    jar.store(verify.headers['set-cookie']);
+    const confirmation = await confirmSuperadminDevice(jar, { isOwnDevice: true, ip, ua });
+    expect(confirmation.status).toBe(200);
 
     const res = await jsonGet('/mbkauthe/validate-superadmin', jar);
     expect(res.status).toBe(200);
@@ -701,6 +728,115 @@ describe('Role permission middleware', () => {
 // 5. 2FA success path
 // =====================================================================
 describe('Two-factor authentication', () => {
+  test('superadmin password login requires 2FA enrollment when it is not configured', async () => {
+    await createUser('superadmin.setup', { role: 'superadmin' });
+
+    const ip = nextIp();
+    const { res: loginRes, jar, ua } = await login('superadmin.setup', { ip });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body).toMatchObject({
+      success: true,
+      two_factor_required: true,
+      two_factor_setup_required: true,
+    });
+    expect(await countAppSessions('superadmin.setup')).toBe(0);
+
+    const page = await jarGet('/mbkauthe/2fa', jar, { ip, ua });
+    expect(page.status).toBe(200);
+    jar.store(page.headers['set-cookie']);
+    const csrfToken = page.text.match(CSRF_RE)?.[1];
+    const secret = page.text.match(/Setup key:\s*<strong>([^<]+)<\/strong>/)?.[1];
+    expect(secret).toBeTruthy();
+
+    const token = speakeasy.totp({ secret, encoding: 'base32' });
+    const verify = await jarPost('/mbkauthe/api/verify-2fa', jar, { ip, ua })
+      .send({ token, _csrf: csrfToken });
+    expect(verify.status).toBe(200);
+    expect(verify.body).toMatchObject({ success: true, device_confirmation_required: true });
+    jar.store(verify.headers['set-cookie']);
+    expect(await countAppSessions('superadmin.setup')).toBe(0);
+
+    const confirmation = await confirmSuperadminDevice(jar, { isOwnDevice: true, ip, ua });
+    expect(confirmation.status).toBe(200);
+    expect(await dblogin.query(
+      'SELECT is_enabled FROM mbkcore_two_factor WHERE username = $1',
+      ['superadmin.setup']
+    ).then((result) => Boolean(result.rows[0]?.is_enabled))).toBe(true);
+    expect(await countAppSessions('superadmin.setup')).toBe(1);
+  });
+
+  test('superadmin passkey sign-in asks on every login and applies the selected session policy', async () => {
+    const secret = speakeasy.generateSecret({ length: 20 }).base32;
+    await createUser('superadmin.passkey', {
+      role: 'superadmin',
+      twoFASecret: secret,
+      twoFAStatus: 1,
+    });
+    const verifyAuthentication = vi.spyOn(passkeyService, 'verifyAuthentication').mockResolvedValue({
+      verified: true,
+      user: {
+        username: 'superadmin.passkey',
+        role: 'superadmin',
+        is_enabled: true,
+        is_active: true,
+        allowed_apps: ['Portal', 'mbkauthe'],
+      },
+      passkeyId: 1,
+    });
+    const jar = new CookieJar();
+    const ip = nextIp();
+
+    try {
+      const options = await jarPost('/mbkauthe/api/passkey/login-options', jar, { ip })
+        .send({ username: 'superadmin.passkey' });
+      jar.store(options.headers['set-cookie']);
+      expect(options.status).toBe(200);
+
+      const verify = await jarPost('/mbkauthe/api/passkey/login-verify', jar, { ip })
+        .send({ response: { id: 'test-credential' } });
+      expect(verify.status).toBe(200);
+      expect(verify.body).toMatchObject({ success: true, device_confirmation_required: true });
+      expect(verify.body.two_factor_required).toBeUndefined();
+      jar.store(verify.headers['set-cookie']);
+      expect(await countAppSessions('superadmin.passkey')).toBe(0);
+
+      const noConfirmation = await confirmSuperadminDevice(jar, { isOwnDevice: false, ip });
+      expect(noConfirmation.status).toBe(200);
+
+      const session = await dblogin.query(
+        'SELECT expire FROM mbkcore_session WHERE username = $1 ORDER BY created_at DESC LIMIT 1',
+        ['superadmin.passkey']
+      );
+      const expiry = new Date(`${session.rows[0].expire.replace(' ', 'T')}Z`).getTime();
+      const remainingMs = expiry - Date.now();
+      expect(remainingMs).toBeGreaterThan(59 * 60 * 1000);
+      expect(remainingMs).toBeLessThanOrEqual(60 * 60 * 1000);
+
+      const protectedPage = await jarGet('/mbkauthe/test', jar, { ip });
+      expect(protectedPage.status).toBe(200);
+
+      const repeatOptions = await jarPost('/mbkauthe/api/passkey/login-options', jar, { ip })
+        .send({ username: 'superadmin.passkey' });
+      expect(repeatOptions.status).toBe(200);
+      jar.store(repeatOptions.headers['set-cookie']);
+      const repeatLogin = await jarPost('/mbkauthe/api/passkey/login-verify', jar, { ip })
+        .send({ response: { id: 'test-credential' } });
+      expect(repeatLogin.status).toBe(200);
+      expect(repeatLogin.body).toMatchObject({ success: true, device_confirmation_required: true });
+      jar.store(repeatLogin.headers['set-cookie']);
+      const ownDeviceConfirmation = await confirmSuperadminDevice(jar, { isOwnDevice: true, ip });
+      expect(ownDeviceConfirmation.status).toBe(200);
+      const trustedSession = await dblogin.query(
+        'SELECT expire FROM mbkcore_session WHERE username = $1 ORDER BY created_at DESC LIMIT 1',
+        ['superadmin.passkey']
+      );
+      const trustedExpiry = new Date(`${trustedSession.rows[0].expire.replace(' ', 'T')}Z`).getTime();
+      expect(trustedExpiry - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
+    } finally {
+      verifyAuthentication.mockRestore();
+    }
+  });
+
   test('full 2FA login flow with a valid TOTP token', async () => {
     const secret = speakeasy.generateSecret({ length: 20 }).base32;
     await createUser('twofa.full', { twoFASecret: secret, twoFAStatus: 1 });

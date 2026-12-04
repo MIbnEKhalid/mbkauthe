@@ -101,6 +101,10 @@ export class AuthRepository extends BaseRepository {
     return this.sessions.findSessionsByDeviceId(deviceId);
   }
 
+  async hasActiveSessionForDevice(username: string, deviceId: string): Promise<boolean> {
+    return this.sessions.hasActiveSessionForDevice(username, deviceId);
+  }
+
   async findDeviceSession(deviceId: string, sid: string) {
     return this.sessions.findDeviceSession(deviceId, sid);
   }

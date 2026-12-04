@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+
+{{> mbkutils_head pageTitle="Confirm Your Device" ogUrl="/mbkauthe/device-confirmation"}}
+
+<body>
+    {{> mbkutils_header}}
+    {{> mbkutils_showmessage}}
+
+    <section class="login-container">
+        {{> mbkutils_backgroundElements}}
+
+        <div class="auth-card login-box login-box-single">
+            <div class="auth-card-header">
+                <div class="auth-icon-badge" aria-hidden="true">
+                    <i class="fas fa-shield-halved"></i>
+                </div>
+                <h1 class="login-title">Confirm Your Device</h1>
+                <p class="login-subtitle">Are you signing in on your own device?</p>
+            </div>
+
+            <div class="otp-form">
+                <input type="hidden" id="csrfToken" name="_csrf" value="{{csrfToken}}">
+                <p class="terms-info">
+                    Choosing “No” continues with a session limited to one hour and sends a security notification.
+                    If you did not start this sign-in, cancel it instead.
+                </p>
+                <button type="button" class="btn-primary btn-submit" id="ownDeviceButton">
+                    Yes, this is my device
+                </button>
+                <button type="button" class="btn-primary btn-submit" id="otherDeviceButton">
+                    No, continue for one hour
+                </button>
+                <button type="button" class="btn-action-link full-width" id="cancelLoginButton">
+                    This wasn't me — cancel sign-in
+                </button>
+            </div>
+        </div>
+    </section>
+
+    {{> mbkutils_versionInfo}}
+
+    <script>
+        const buttons = [
+            document.getElementById('ownDeviceButton'),
+            document.getElementById('otherDeviceButton'),
+            document.getElementById('cancelLoginButton')
+        ];
+
+        async function submitDeviceDecision(path, payload) {
+            buttons.forEach((button) => { if (button) button.disabled = true; });
+            try {
+                const response = await fetch(path, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ...(payload || {}),
+                        _csrf: document.getElementById('csrfToken')?.value
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) {
+                    throw new Error(data.message || 'Unable to complete device confirmation.');
+                }
+                window.location.assign(data.redirect_url || '/mbkauthe/login');
+            } catch (error) {
+                buttons.forEach((button) => { if (button) button.disabled = false; });
+                showMessage(error.message || 'Unable to complete device confirmation.', 'Sign-in Confirmation');
+            }
+        }
+
+        document.getElementById('ownDeviceButton')?.addEventListener('click', () => {
+            submitDeviceDecision('/mbkauthe/api/confirm-device', { isOwnDevice: true });
+        });
+        document.getElementById('otherDeviceButton')?.addEventListener('click', () => {
+            submitDeviceDecision('/mbkauthe/api/confirm-device', { isOwnDevice: false });
+        });
+        document.getElementById('cancelLoginButton')?.addEventListener('click', () => {
+            submitDeviceDecision('/mbkauthe/api/cancel-device-confirmation');
+        });
+    </script>
+</body>
+</html>

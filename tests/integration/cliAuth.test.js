@@ -241,7 +241,7 @@ describe('POST /api/cli/device', () => {
 
 describe('CLI device flow (happy path)', () => {
   test('device -> login -> approve -> poll -> verify token', async () => {
-    await createUser('cliuser', { role: 'superadmin' });
+    await createUser('cliuser');
     const { id: profileId } = await createProfile({ name: 'happy-flow', permissions: ['portal:dns:view'], expiresInDays: 7 });
 
     // 1. CLI requests a login

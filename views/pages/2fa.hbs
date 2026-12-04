@@ -18,12 +18,26 @@
                     <i class="fas fa-shield-halved"></i>
                 </div>
                 <h1 class="login-title">Two-Factor Authentication</h1>
+                {{#if requiresSetup}}
+                <p class="login-subtitle">2FA is mandatory for superadmin accounts. Set it up now to continue.</p>
+                {{else}}
                 <p class="login-subtitle">Enter the 6-digit verification code from your authenticator app</p>
+                {{/if}}
             </div>
 
             <form id="loginForm" method="POST" class="otp-form" novalidate>
                 <input type="hidden" name="_csrf" value="{{csrfToken}}">
                 <input type="hidden" id="token" name="token" value="">
+
+                {{#if requiresSetup}}
+                <div class="info-banner">
+                    Scan this QR code with your authenticator app, then enter the generated 6-digit code.
+                </div>
+                <div class="qr-section">
+                    <img class="qrimg" src="{{setupQrCode}}" alt="2FA setup QR Code" />
+                </div>
+                <p class="terms-info">Setup key: <strong>{{setupSecret}}</strong></p>
+                {{/if}}
 
                 <!-- 6-Box Segmented OTP Input Grid -->
                 <div class="otp-container" id="otpGroup" role="group" aria-label="Two-factor authentication code">
@@ -37,7 +51,11 @@
                 </div>
 
                 <button type="submit" class="btn-primary btn-submit" id="loginButton">
+                    {{#if requiresSetup}}
+                    <span id="loginButtonText">Enable 2FA &amp; Continue</span>
+                    {{else}}
                     <span id="loginButtonText">Verify & Continue</span>
+                    {{/if}}
                 </button>
 
                 <div class="form-footer-links">
@@ -143,6 +161,10 @@
                 });
                 const data = await response.json();
                 if (data.success) {
+                    if (data.device_confirmation_required) {
+                        window.location.href = data.confirmation_url || '/mbkauthe/device-confirmation';
+                        return;
+                    }
                     loginButtonText.textContent = 'Success!';
                     promptPasskeyOrRedirect(data.username || '', data.redirect_url || '{{ customURL }}');
                 } else {

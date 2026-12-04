@@ -238,6 +238,10 @@
                 const data = await response.json();
 
                 if (data.success) {
+                    if (data.device_confirmation_required) {
+                        window.location.href = data.confirmation_url || '/mbkauthe/device-confirmation';
+                        return;
+                    }
                     const is2fa = Boolean(data.two_factor_required);
                     const redirect = data.redirect_url || pageRedirect;
                     if (is2fa) {
@@ -382,6 +386,10 @@
 
                 const verifyData = await verifyRes.json();
                 if (verifyData.success) {
+                    if (verifyData.device_confirmation_required) {
+                        window.location.href = verifyData.confirmation_url || '/mbkauthe/device-confirmation';
+                        return;
+                    }
                     window.location.href = verifyData.redirect_url || '{{customURL}}';
                 } else {
                     showMessage(verifyData.message || 'Passkey verification failed', 'Login Failed');

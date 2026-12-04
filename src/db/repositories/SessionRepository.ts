@@ -150,6 +150,25 @@ export class SessionRepository extends BaseRepository {
     return (result.rows || []).map((row: any) => normalizeUserRow(row)).filter(Boolean);
   }
 
+  async hasActiveSessionForDevice(username: string, deviceId: string): Promise<boolean> {
+    if (!username || !deviceId) return false;
+    const query = this.dialect.name === "sqlite"
+      ? `SELECT 1 FROM mbkcore_session
+         WHERE username = $1 AND device_id = $2
+           AND (expire IS NULL OR expire > CURRENT_TIMESTAMP)
+         LIMIT 1`
+      : `SELECT 1 FROM mbkcore_session
+         WHERE username = $1 AND device_id = $2
+           AND (expire IS NULL OR expire > NOW())
+         LIMIT 1`;
+    const result = await this.executeRaw({
+      name: "check-known-user-device",
+      text: query,
+      values: [username, deviceId],
+    });
+    return Boolean(result.rows?.[0]);
+  }
+
   async findDeviceSession(deviceId: string, sid: string): Promise<any | null> {
     if (!deviceId || !sid) return null;
     const query = this.dialect.name === "sqlite"

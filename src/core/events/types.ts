@@ -8,6 +8,10 @@ export interface AuthLoginSuccessEvent {
   ip?: string;
   userAgent?: string;
   appKey?: string;
+  role?: string;
+  isNewDevice?: boolean;
+  isOwnDevice?: boolean;
+  sessionExpiresAt?: Date;
   authMethod?: "password" | "oauth" | "cli" | "token" | "session" | "2fa" | "passkey";
   provider?: string;
   timestamp: Date;

@@ -87,9 +87,11 @@ export function createOAuthRouter(
     }
 
     // Login Action: create session
-    const is2FaEnabled = String(mbkautheVar.MBKAUTH_TWO_FA_ENABLE || "").toLowerCase() === "true" && user.is_enabled;
+    const isSuperadmin = user.role === "superadmin";
+    const requires2FA = isSuperadmin
+      || (String(mbkautheVar.MBKAUTH_TWO_FA_ENABLE || "").toLowerCase() === "true" && user.is_enabled);
 
-    if (is2FaEnabled) {
+    if (requires2FA) {
       logOAuth(`${providerId} login: 2FA required for user: ${user.username}`);
       (req as any).session.pre_auth_user = {
         user_id: user.user_id || undefined,
@@ -100,11 +102,13 @@ export function createOAuthRouter(
         image: user.image,
         login_method: providerId.toLowerCase(),
         redirect_url: returnTo || null,
+        requires_2fa_setup: isSuperadmin && !user.is_enabled,
       };
 
       if (isJsonRequest(req)) {
         return sendSuccess(res, {
           require_2fa: true,
+          require_2fa_setup: isSuperadmin && !user.is_enabled,
           message: "2FA authentication required",
         });
       }
@@ -124,6 +128,9 @@ export function createOAuthRouter(
     res.json = function (data: any) {
       res.json = originalJson;
       res.status = originalStatus;
+      if (data?.device_confirmation_required && statusCode === 200 && !isJsonRequest(req)) {
+        return res.redirect("/mbkauthe/device-confirmation");
+      }
       if (data?.success && statusCode === 200 && !isJsonRequest(req)) {
         const finalRedirect = data?.redirect_url || (returnTo && isSafeRelativeRedirect(returnTo) ? returnTo : defaultRedirect);
         logOAuth(`${providerId} login successful: Redirecting to ${finalRedirect}`);

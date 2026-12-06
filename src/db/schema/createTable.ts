@@ -35,3 +35,10 @@ export async function createTables(): Promise<void> {
     console.log(`[mbkauthe] Finished in ${(performance.now() - startTime).toFixed(2)} ms`);
   }
 }
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createTables().catch((err: unknown) => {
+    console.error("[mbkauthe] Schema creation failed:", err);
+    process.exitCode = 1;
+  });
+}

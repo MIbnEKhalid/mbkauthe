@@ -28,6 +28,8 @@ MBKAuthe loads configuration values in the following order of precedence (highes
 | `LOGIN_DB` | `string` | `undefined` | PostgreSQL connection string URL (`postgres://user:pass@host:5432/dbname`). |
 | `SQLITE_PATH` | `string` | `"./mbkauthe.sqlite"` | Filesystem path for SQLite database file when `DB_TYPE=sqlite`. |
 | `MBKAUTH_TWO_FA_ENABLE` | `boolean` | `"true"` | Enables TOTP Two-Factor Authentication across the login flow (enabled by default in v6.0.1). |
+| `BYPASS_MBKAUTHE_PASSWORD_PROTECTION` | `boolean` | `"false"` | Development/testing-only password verification bypass. |
+| `BYPASS_MBKAUTHE_TWO_FA_PROTECTION` | `boolean` | `"false"` | Development/testing-only bypass that skips 2FA challenges and TOTP verification. |
 | `DB_LOGS` / `dbLogs` | `boolean` | `"false"` | Enables live in-memory SQL query logging, execution profiling, and the `/mbkauthe/db` inspection UI (recommended for local dev only). |
 | `COOKIE_EXPIRE_TIME` | `number` | `2` | Session cookie lifespan in hours. |
 | `LOGIN_REDIRECT_URL` | `string` | `"/dashboard"` | Relative path to redirect users after successful login. Must start with `/`. |

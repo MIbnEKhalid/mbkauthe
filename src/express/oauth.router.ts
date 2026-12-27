@@ -10,7 +10,7 @@ import { OAuthFlowService, oAuthFlowService } from "../oauth/OAuthFlowService.js
 import { completeLoginProcess } from "../http/session/authFlow.js";
 import { sanitizeRelativeRedirect, isSafeRelativeRedirect, renderError, sendSuccess, sendError, isJsonRequest } from "mbkutils";
 import { createLogger } from "../utils/logger.js";
-import { mbkautheVar } from "../config/index.js";
+import { mbkautheVar, isTwoFactorProtectionBypassed } from "../config/index.js";
 
 import { resolveConfigSource } from "../oauth/providers/loader.js";
 
@@ -91,7 +91,7 @@ export function createOAuthRouter(
     const requires2FA = isSuperadmin
       || (String(mbkautheVar.MBKAUTH_TWO_FA_ENABLE || "").toLowerCase() === "true" && user.is_enabled);
 
-    if (requires2FA) {
+    if (requires2FA && !isTwoFactorProtectionBypassed()) {
       logOAuth(`${providerId} login: 2FA required for user: ${user.username}`);
       (req as any).session.pre_auth_user = {
         user_id: user.user_id || undefined,

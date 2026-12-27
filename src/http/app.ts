@@ -90,7 +90,7 @@ export function createMbkautheApp(options: MbkautheAppOptions = {}): Router {
   router.get("/forgot-password", (req, res) => {
     const queryParams = new URLSearchParams(req.query as any).toString();
     if (!isPasswordResetAllowed()) {
-      const coreAuthUrl = process.env.MBKCORE_URL || "https://core.mbktech.org";
+      const coreAuthUrl = process.env.MBKCORE_URL || "https://id.mbktech.org";
       return res.redirect(`${coreAuthUrl}/forgot-password${queryParams ? `?${queryParams}` : ""}`);
     }
     return res.redirect(`/mbkauthe/forgot-password${queryParams ? `?${queryParams}` : ""}`);
@@ -99,7 +99,7 @@ export function createMbkautheApp(options: MbkautheAppOptions = {}): Router {
   router.get("/reset-password", (req, res) => {
     const queryParams = new URLSearchParams(req.query as any).toString();
     if (!isPasswordResetAllowed()) {
-      const coreAuthUrl = process.env.MBKCORE_URL || "https://core.mbktech.org";
+      const coreAuthUrl = process.env.MBKCORE_URL || "https://id.mbktech.org";
       return res.redirect(`${coreAuthUrl}/reset-password${queryParams ? `?${queryParams}` : ""}`);
     }
     return res.redirect(`/mbkauthe/reset-password${queryParams ? `?${queryParams}` : ""}`);

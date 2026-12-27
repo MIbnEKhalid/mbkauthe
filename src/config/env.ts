@@ -42,7 +42,7 @@ const CANONICAL_KEYS = [
   "is_deployed", "db_type", "login_db", "sqlite_path", "mbkauth_two_fa_enable",
   "cookie_expire_time", "domain", "login_redirect_url", "oauth_providers",
   "max_sessions_per_user", "cli_auth_base_url", "cli_auth_enabled", "db_encryption_key",
-  "allow_password_reset"
+  "allow_password_reset", "bypass_mbkauthe_password_protection", "bypass_mbkauthe_two_fa_protection"
 ].map((k) => ({ lower: k, upper: k.toUpperCase() }));
 
 const DEFAULT_CONFIG: Record<string, any> = {
@@ -58,9 +58,18 @@ const DEFAULT_CONFIG: Record<string, any> = {
   max_sessions_per_user: 5,
   cli_auth_enabled: "false",
   db_encryption_key: "",
+  bypass_mbkauthe_password_protection: "false",
+  bypass_mbkauthe_two_fa_protection: "false",
 };
 
-const BOOLEAN_KEYS = new Set(["mbkauth_two_fa_enable", "is_deployed", "cli_auth_enabled", "allow_password_reset"]);
+const BOOLEAN_KEYS = new Set([
+  "mbkauth_two_fa_enable",
+  "is_deployed",
+  "cli_auth_enabled",
+  "allow_password_reset",
+  "bypass_mbkauthe_password_protection",
+  "bypass_mbkauthe_two_fa_protection",
+]);
 const STRING_KEYS = new Set([
   "app_name", "main_secret_token", "session_secret_key", "db_type", "login_db", "sqlite_path",
   "domain", "login_redirect_url", "cli_auth_base_url", "db_encryption_key"
@@ -402,6 +411,14 @@ export function validateConfiguration(): MBKAuthConfig {
 }
 
 export const mbkautheVar = resolveRawConfig();
+
+export function isPasswordProtectionBypassed(): boolean {
+  return String(mbkautheVar.BYPASS_MBKAUTHE_PASSWORD_PROTECTION).toLowerCase() === "true";
+}
+
+export function isTwoFactorProtectionBypassed(): boolean {
+  return String(mbkautheVar.BYPASS_MBKAUTHE_TWO_FA_PROTECTION).toLowerCase() === "true";
+}
 
 export function isProductionEnvironment(): boolean {
   return (

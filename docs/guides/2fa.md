@@ -14,6 +14,14 @@ MBKAUTH_TWO_FA_ENABLE=false
 
 Superadmin password and OAuth sign-ins always require 2FA, regardless of this global setting. If a superadmin has not enrolled, those login flows require TOTP setup before creating a session. Superadmin 2FA cannot be disabled from their own security settings or from the admin user editor.
 
+For local testing or controlled special cases, 2FA can be bypassed by setting:
+
+```env
+BYPASS_MBKAUTHE_TWO_FA_PROTECTION=true
+```
+
+The bypass also skips TOTP verification if the 2FA endpoint is called directly. Keep this variable unset or `false` in production environments.
+
 After each superadmin authentication, MBKAuthe asks whether the sign-in is from their own device; it does not infer this from a device cookie or active sessions. Choosing “Yes” uses the configured session lifetime. Choosing “No” allows the sign-in with a maximum one-hour session and sends an in-app security notification. A separate cancel option abandons the sign-in. The confirmation expires after five minutes.
 
 This is a self-reported choice, not cryptographic device verification. The device cookie is still used for session-management features, but not to decide whether the superadmin considers the device their own.

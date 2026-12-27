@@ -42,15 +42,15 @@
             </div>
 
             <div class="mbkauthe-profile-body">
-                <a class="mbkauthe-profile-item" href="https://core.mbktech.org/user/settings" role="menuitem" title="Account Settings">
+                <a class="mbkauthe-profile-item" href="https://id.mbktech.org/user/settings" role="menuitem" title="Account Settings">
                     <span class="mbkauthe-item-icon"><i class="fas fa-cog"></i></span>
                     <span class="mbkauthe-item-text">Settings</span>
                 </a>
-                <a class="mbkauthe-profile-item" id="mbkautheAddAccountLink" href="/mbkauthe/login?prompt=add_account" role="menuitem" title="Add another Account to this device">
+                <a class="mbkauthe-profile-item" id="mbkautheAddAccountLink" href="https://id.mbktech.org/mbkauthe/login?prompt=add_account" role="menuitem" title="Add another Account to this device">
                     <span class="mbkauthe-item-icon"><i class="fas fa-user-plus"></i></span>
                     <span class="mbkauthe-item-text">Add Account</span>
                 </a>
-                <a class="mbkauthe-profile-item" id="mbkautheManageAccountsLink" href="/mbkauthe/accounts" role="menuitem" title="Manage Accounts on this device">
+                <a class="mbkauthe-profile-item" id="mbkautheManageAccountsLink" href="https://id.mbktech.org/mbkauthe/accounts" role="menuitem" title="Manage Accounts on this device">
                     <span class="mbkauthe-item-icon"><i class="fas fa-users-gear"></i></span>
                     <span class="mbkauthe-item-text">Manage Accounts</span>
                 </a>
@@ -66,7 +66,7 @@
             </div>
         </div>
     </div>
-    <a class="btn btn-primary mbkauthe-btn-login-header" id="mbkautheLoginBtn" href="/mbkauthe/login" style="{{#if userLoggedIn}}display: none;{{/if}}">
+    <a class="btn btn-primary mbkauthe-btn-login-header" id="mbkautheLoginBtn" href="https://id.mbktech.org/mbkauthe/login" style="{{#if userLoggedIn}}display: none;{{/if}}">
         <i class="fas fa-sign-in-alt"></i>
         <span>Login</span>
     </a>
@@ -277,13 +277,13 @@
         const addLink = document.getElementById('mbkautheAddAccountLink');
         if (addLink) {
             try {
-                addLink.href = `/mbkauthe/login?prompt=add_account&redirect=${encodeURIComponent(window.location.href)}`;
+                addLink.href = `https://id.mbktech.org/mbkauthe/login?prompt=add_account&redirect=${encodeURIComponent(window.location.href)}`;
             } catch {}
         }
         const manageLink = document.getElementById('mbkautheManageAccountsLink');
         if (manageLink) {
             try {
-                manageLink.href = `/mbkauthe/accounts?redirect=${encodeURIComponent(window.location.href)}`;
+                manageLink.href = `https://id.mbktech.org/mbkauthe/accounts?redirect=${encodeURIComponent(window.location.href)}`;
             } catch {}
         }
     })();

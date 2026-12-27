@@ -93,7 +93,7 @@ export class AuthResetService {
       max_attempts: 5,
     });
 
-    const baseUrl = options.origin || process.env.portal_URL || mbkautheVar.BASE_URL || "https://core.mbktech.org";
+    const baseUrl = options.origin || process.env.portal_URL || mbkautheVar.BASE_URL || "https://id.mbktech.org";
     const resetLink = `${baseUrl}/mbkauthe/reset-password?token=${rawToken}&username=${encodeURIComponent(username)}`;
 
     if (email && activeEmailProvider) {

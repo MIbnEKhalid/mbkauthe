@@ -2,7 +2,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import path from "path";
 import { fileURLToPath } from "url";
 import { readFile } from "fs/promises";
-import { SqlitePool, AuthRepository, ApiTokenRepository, CliAuthSessionRepository, AuthService, ApiTokenService, OAuthFlowService, CliAuthService, getAuthHealthReport, hashPassword } from "../../dist/index.js";
+import { SqlitePool, AuthRepository, ApiTokenRepository, CliAuthSessionRepository, AuthService, ApiTokenService, OAuthFlowService, CliAuthService, getAuthHealthReport, hashPassword, mbkautheVar } from "../../dist/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,6 +48,41 @@ describe("Service Layer & Diagnostics", () => {
   test("OAuthFlowService resolves enabled providers", () => {
     const providers = oAuthFlowService.listProviders();
     expect(Array.isArray(providers)).toBe(true);
+  });
+
+  test("AuthService bypasses 2FA when the environment flag is enabled", async () => {
+    const username = "2fa_bypass_test_user";
+    const password = "BypassPassword123!";
+    await pool.query(
+      `INSERT INTO mbkcore_users (username, password_hash, role, is_active, allowed_apps, full_name)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [username, hashPassword(password, username), "admin", 1, JSON.stringify(["mbkauthe"]), "2FA Bypass User"]
+    );
+    await pool.query(
+      `INSERT INTO mbkcore_two_factor (username, is_enabled, two_fa_secret)
+       VALUES (?, ?, ?)`,
+      [username, 1, ""]
+    );
+
+    const originalBypassConfig = mbkautheVar.BYPASS_MBKAUTHE_TWO_FA_PROTECTION;
+    mbkautheVar.BYPASS_MBKAUTHE_TWO_FA_PROTECTION = "true";
+    try {
+      const loginResult = await authService.loginWithPassword(
+        { username, password },
+        { appKey: "mbkauthe", ip: "127.0.0.1", skipSessionCreation: true }
+      );
+      expect(loginResult.requires2FA).toBe(false);
+
+      const verifyResult = await authService.verifyTwoFactor(
+        { token: "" },
+        loginResult.user,
+        { appKey: "mbkauthe", skipSessionCreation: true }
+      );
+      expect(verifyResult.user.username).toBe(username);
+      expect(verifyResult.appSessionId).toBe("");
+    } finally {
+      mbkautheVar.BYPASS_MBKAUTHE_TWO_FA_PROTECTION = originalBypassConfig;
+    }
   });
 
   test("AuthService, ApiTokenService, and CliAuthService lifecycle", async () => {

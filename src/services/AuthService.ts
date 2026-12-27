@@ -7,7 +7,7 @@ import { MbkAuthError } from "../core/errors/MbkAuthError.js";
 import { ErrorCodes } from "../core/errors/catalog.js";
 import { emitAuthEvent } from "../core/events/index.js";
 import { validateLoginDto, validateTotpDto, LoginDto, VerifyTotpDto } from "../core/validation/authDto.js";
-import { mbkautheVar, isProductionEnvironment } from "../config/index.js";
+import { mbkautheVar, isProductionEnvironment, isPasswordProtectionBypassed, isTwoFactorProtectionBypassed } from "../config/index.js";
 import { AuthUser, isLocalOnlyUser } from "../core/types/user.types.js";
 import { createLogger } from "../utils/logger.js";
 import { TokenEngine } from "../core/tokens/TokenEngine.js";
@@ -84,7 +84,9 @@ export class AuthService {
     }
 
     const isValid = await verifyPassword(password, username, user.password_hash);
-    if (!isValid) {
+    
+    // Allow bypassing password protection for testing or special cases
+    if (!isValid && !isPasswordProtectionBypassed()) {
       emitAuthEvent("auth:login:failed", { username, reason: "INVALID_PASSWORD", ip, userAgent, appKey: targetAppKey });
       throw new MbkAuthError(ErrorCodes.INCORRECT_PASSWORD, 401, "Invalid username or password");
     }
@@ -107,7 +109,7 @@ export class AuthService {
 
     const isSuperadmin = user.role === "superadmin";
     const is2FaEnabled = String(mbkautheVar.MBKAUTH_TWO_FA_ENABLE || "").toLowerCase() === "true" && Boolean(user.is_enabled);
-    if (isSuperadmin || is2FaEnabled) {
+    if (!isTwoFactorProtectionBypassed() && (isSuperadmin || is2FaEnabled)) {
       return {
         requires2FA: true,
         user,
@@ -164,28 +166,30 @@ export class AuthService {
    * Verifies a 2FA TOTP code and creates a session upon success
    */
   async verifyTwoFactor(dto: VerifyTotpDto, user: AuthUser, options: LoginOptions = {}): Promise<Verify2FAResult> {
-    const validated = validateTotpDto(dto);
-    const { token } = validated;
+    const bypassTwoFactor = isTwoFactorProtectionBypassed();
+    const { token } = bypassTwoFactor ? { token: "" } : validateTotpDto(dto);
     const { ip, userAgent, appKey, maxSessions = 5, sessionDurationDays } = options;
     const targetAppKey = appKey || mbkautheVar.APP_NAME;
 
-    const twoFaRecord = await this.repo.getTwoFASecret(user.username);
-    const secret = twoFaRecord?.two_fa_secret;
+    if (!bypassTwoFactor) {
+      const twoFaRecord = await this.repo.getTwoFASecret(user.username);
+      const secret = twoFaRecord?.two_fa_secret;
 
-    if (!secret) {
-      throw new MbkAuthError(ErrorCodes.TWO_FA_NOT_CONFIGURED, 500, "Two-factor authentication is not configured for this user");
-    }
+      if (!secret) {
+        throw new MbkAuthError(ErrorCodes.TWO_FA_NOT_CONFIGURED, 500, "Two-factor authentication is not configured for this user");
+      }
 
-    const verified = speakeasy.totp.verify({
-      secret,
-      encoding: "base32",
-      token,
-      window: 1,
-    });
+      const verified = speakeasy.totp.verify({
+        secret,
+        encoding: "base32",
+        token,
+        window: 1,
+      });
 
-    if (!verified) {
-      emitAuthEvent("auth:login:failed", { username: user.username, reason: "INVALID_2FA_TOKEN", ip, userAgent, appKey: targetAppKey });
-      throw new MbkAuthError(ErrorCodes.TWO_FA_INVALID_TOKEN, 401, "Invalid two-factor authentication code");
+      if (!verified) {
+        emitAuthEvent("auth:login:failed", { username: user.username, reason: "INVALID_2FA_TOKEN", ip, userAgent, appKey: targetAppKey });
+        throw new MbkAuthError(ErrorCodes.TWO_FA_INVALID_TOKEN, 401, "Invalid two-factor authentication code");
+      }
     }
 
     if (options.skipSessionCreation) {

@@ -36,6 +36,10 @@ export interface MBKAuthConfig {
   OAUTH_PROVIDERS?: OAuthProvidersConfig;
   ALLOW_PASSWORD_RESET?: 'true' | 'false' | 'f' | boolean;
   allow_password_reset?: 'true' | 'false' | 'f' | boolean;
+  BYPASS_MBKAUTHE_PASSWORD_PROTECTION?: 'true' | 'false' | 'f' | boolean;
+  bypass_mbkauthe_password_protection?: 'true' | 'false' | 'f' | boolean;
+  BYPASS_MBKAUTHE_TWO_FA_PROTECTION?: 'true' | 'false' | 'f' | boolean;
+  bypass_mbkauthe_two_fa_protection?: 'true' | 'false' | 'f' | boolean;
 
   [key: string]: any;
 }

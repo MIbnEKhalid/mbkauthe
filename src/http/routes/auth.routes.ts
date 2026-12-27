@@ -3,7 +3,7 @@ import csurf from "csurf";
 import speakeasy from "speakeasy";
 import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
-import { mbkautheVar, isProductionEnvironment, packageJson } from "../../config/index.js";
+import { mbkautheVar, isProductionEnvironment, isTwoFactorProtectionBypassed, packageJson } from "../../config/index.js";
 import { getCookieOptions, getCookieDomain, clearSessionCookies, getOrCreateDeviceId, setActiveSessionCookie } from "../../config/cookies.js";
 import { ErrorCodes, createErrorResponse, logError } from "../../core/errors/catalog.js";
 import { MbkAuthError } from "../../core/errors/MbkAuthError.js";
@@ -316,7 +316,7 @@ router.get("/2fa", csrfProtection, async (req, res) => {
   const preAuth = (req as any).session.pre_auth_user;
   let setupQrCode: string | null = null;
   let setupSecret: string | null = null;
-  if (preAuth.requires_2fa_setup) {
+  if (preAuth.requires_2fa_setup && !isTwoFactorProtectionBypassed()) {
     const session = (req as any).session;
     if (!session.pending_superadmin_2fa_secret) {
       const generated = speakeasy.generateSecret({
@@ -687,7 +687,7 @@ router.post("/api/change-password", LoginLimit, ensureSession, validateSession, 
 router.get("/forgot-password", LoginLimit, (req, res) => {
   if (!isPasswordResetAllowed()) {
     const query = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-    const coreUrl = process.env.MBKCORE_URL || "https://core.mbktech.org";
+    const coreUrl = process.env.MBKCORE_URL || "https://id.mbktech.org";
     return res.redirect(`${coreUrl}/forgot-password${query}`);
   }
   return renderPage(req, res, "pages/forgotReset.hbs", false, {
@@ -700,7 +700,7 @@ router.get("/forgot-password", LoginLimit, (req, res) => {
 router.post("/api/forgot-password", LoginLimit, async (req, res) => {
   if (!isPasswordResetAllowed()) {
     return res.status(403).json(createErrorResponse(403, ErrorCodes.INSUFFICIENT_PERMISSIONS, {
-      message: "Password reset is not enabled for this application. Please visit https://core.mbktech.org/forgot-password",
+      message: "Password reset is not enabled for this application. Please visit https://id.mbktech.org/forgot-password",
     }));
   }
   const { identifier, username } = req.body || {};
@@ -722,7 +722,7 @@ router.post("/api/forgot-password", LoginLimit, async (req, res) => {
 router.get("/reset-password", LoginLimit, async (req, res) => {
   if (!isPasswordResetAllowed()) {
     const query = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-    const coreUrl = process.env.MBKCORE_URL || "https://core.mbktech.org";
+    const coreUrl = process.env.MBKCORE_URL || "https://id.mbktech.org";
     return res.redirect(`${coreUrl}/reset-password${query}`);
   }
   const { token, username } = req.query as { token?: string; username?: string };
@@ -755,7 +755,7 @@ router.get("/reset-password", LoginLimit, async (req, res) => {
 router.post("/api/reset-password", LoginLimit, async (req, res) => {
   if (!isPasswordResetAllowed()) {
     return res.status(403).json(createErrorResponse(403, ErrorCodes.INSUFFICIENT_PERMISSIONS, {
-      message: "Password reset is not enabled for this application. Please visit https://core.mbktech.org/reset-password",
+      message: "Password reset is not enabled for this application. Please visit https://id.mbktech.org/reset-password",
     }));
   }
   const { username, token, password } = req.body || {};
